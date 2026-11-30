@@ -1,0 +1,16 @@
+# Packaged releases (tools/package.sh output)
+release/
+
+# Local tool settings
+tools/local.env
+
+# Build output / scratch
+build/
+_build/
+tools/re/xref
+__pycache__/
+*.log
+
+# Editor
+.vscode/
+.idea/
