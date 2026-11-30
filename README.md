@@ -46,11 +46,18 @@ signature is missing or ambiguous, the mod stays inactive.
 
 ## ZKntSDK compatibility
 
-The mod is compiled against one specific ZKntSDK build, currently commit
-`e4af600`, and the release zip ships that build. ZKntSDK has no versioned
+The mod is compiled against one specific ZKntSDK version, currently commit
+`e4af600`, and the release zip ships ZKntSDK's own CI build of that commit. ZKntSDK has no versioned
 plugin interface yet: a mod uses the SDK's C++ classes and ImGui directly, so
 running it with a different SDK build can misbehave or crash. Use the SDK
 build included in the release.
+
+Other mods often ship their own SDK build, which can overwrite this one. So at
+load time, before touching anything in the SDK, ManualSave compares the loaded
+`ZKntSdk.dll` (PE link timestamp + image size) with the builds it knows
+(`ManualSave/Src/SdkCheck.cpp`). On an unknown build it asks with a Windows
+dialog whether to load anyway. A "yes" is remembered per build in
+`ManualSave.ini`, but only once a save or load has completed on that build.
 
 ## Repository layout
 

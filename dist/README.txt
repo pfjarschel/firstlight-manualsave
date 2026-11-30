@@ -29,14 +29,21 @@ Requirements
 - Game build of 2026-11-28. After a game update the mod switches itself off
   (and logs why) until it's updated; it won't crash or touch your saves.
 - ZKntSDK. The matching build is included in this archive (see Installing).
+  If another mod replaces it with a different ZKntSDK build, ManualSave asks at
+  startup whether to load anyway, since a mismatched build may crash the game.
+  "No" skips ManualSave for that session only: it stays enabled and asks
+  again at the next launch. "Yes" loads it; once a save or load has worked
+  with it, you aren't asked again for that build. (After a "No", ManualSave
+  shows unticked in the SDK's MODS menu; pressing OK there without ticking it
+  disables it for good.)
 
 Installing
 ----------
 1. Copy the contents of the "Retail" folder into
    <Steam library>/steamapps/common/007 First Light/Retail/
    (next to 007FirstLight.exe). If you already use ZKntSDK, prefer the
-   included dinput8.dll / ZKntSdk.dll / ResourceLib_KNT.dll anyway: the mod is
-   built against this exact SDK build.
+   included dinput8.dll / ZKntSdk.dll / ResourceLib_KNT.dll anyway: they are
+   ZKntSDK's official build of the version ManualSave is made for.
 2. Enable the mod: start the game, press ~ to open the SDK menu, click MODS and
    tick ManualSave. (Or add a line with [ManualSave] to Retail/mods.ini.)
 3. Linux / Steam Deck (Proton): set the game's launch options to
@@ -94,5 +101,5 @@ License and credits
 ManualSave is free software under the GNU GPL v3 (see LICENSE); its source is
 in ManualSave-<version>-source.zip and on the mod page.
 Built on ZKntSDK by Orfeas Zafeiris (GPL v3): https://github.com/OrfeasZ/ZKntSDK
-The included SDK files are built from commit e4af600 of that repository.
+The included SDK files are that repository's own (CI) build of commit e4af600.
 Third-party licenses are in the "licenses" folder.

@@ -63,6 +63,7 @@ class ManualSave : public zknt::IPluginInterface {
     void StartSave(const std::string& p_SlotId, const std::string& p_Name);
     void UpdateSave();
     void FinishSave(bool p_Success, const std::string& p_Message);
+    void RememberSdkBuild();
 
     void StartLoad(const std::string& p_SlotId);
     void UpdateLoad(float p_DeltaSeconds);
@@ -89,6 +90,7 @@ class ManualSave : public zknt::IPluginInterface {
     bool m_AlwaysUpdateRegistered = false;
     bool m_LoggedFirstFrame = false;
     bool m_Enabled = false;
+    bool m_SdkBuildRemembered = false;
 
     int m_QuickSaveKey = 0;
     int m_QuickLoadKey = 0;

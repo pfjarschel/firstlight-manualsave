@@ -1,5 +1,6 @@
 #include "ManualSave.hpp"
 #include "GameSave.hpp"
+#include "SdkCheck.hpp"
 #include "SteamStorage.hpp"
 
 #include <algorithm>
@@ -16,6 +17,11 @@
 #include <Logging.hpp>
 
 namespace {
+    // The SDK's settings lookup is case-sensitive, but the ini it saves to is
+    // lowercased on reload (mINI), so section and keys must be lowercase or
+    // they're lost on the next launch.
+    constexpr char c_SettingsSection[] = "manualsave";
+
     // Give up on a requested save if the game hasn't run it after this many
     // frames (e.g. combat started right after the request).
     constexpr int c_SaveTimeoutFrames = 120;
@@ -75,14 +81,19 @@ ManualSave::~ManualSave() {
 }
 
 void ManualSave::Init() {
-    m_QuickSaveKey = static_cast<int>(GetSettingInt("ManualSave", "QuickSaveKey", VK_F5));
-    m_QuickLoadKey = static_cast<int>(GetSettingInt("ManualSave", "QuickLoadKey", VK_F9));
-    m_MenuKey = static_cast<int>(GetSettingInt("ManualSave", "MenuKey", VK_F8));
-    m_QuickSaveSlots = std::clamp(static_cast<int>(GetSettingInt("ManualSave", "QuickSaveSlots", 5)), 1, 20);
-    m_RestorePosition = GetSettingBool("ManualSave", "RestorePosition", true);
-    m_TeleportDelaySeconds = static_cast<float>(GetSettingDouble("ManualSave", "TeleportDelaySeconds", 0.0));
-    m_IgnoreSaveBlockers = GetSettingBool("ManualSave", "IgnoreSaveBlockers", true);
+    m_QuickSaveKey = static_cast<int>(GetSettingInt(c_SettingsSection, "quicksavekey", VK_F5));
+    m_QuickLoadKey = static_cast<int>(GetSettingInt(c_SettingsSection, "quickloadkey", VK_F9));
+    m_MenuKey = static_cast<int>(GetSettingInt(c_SettingsSection, "menukey", VK_F8));
+    m_QuickSaveSlots = std::clamp(static_cast<int>(GetSettingInt(c_SettingsSection, "quicksaveslots", 5)), 1, 20);
+    m_RestorePosition = GetSettingBool(c_SettingsSection, "restoreposition", true);
+    m_TeleportDelaySeconds = static_cast<float>(GetSettingDouble(c_SettingsSection, "teleportdelayseconds", 0.0));
+    m_IgnoreSaveBlockers = GetSettingBool(c_SettingsSection, "ignoresaveblockers", true);
     GameSave::SetIgnoreSaveBlockers(m_IgnoreSaveBlockers);
+
+    // The choice is remembered later, by RememberSdkBuild().
+    if (const uint64_t s_SdkBuild = SdkCheck::AcceptedUnknownBuild()) {
+        Logger::Warn("[ManualSave] Running on an unknown ZKntSDK build ({}), as chosen at startup.", SdkCheck::DescribeBuild(s_SdkBuild));
+    }
 
     SDK()->Hooks()->ZEntitySceneContext_ClearScene->AddDetour(this, &ManualSave::OnClearScene);
     SDK()->Hooks()->ZApplicationEngineWin32_MainWindowProc->AddDetour(this, &ManualSave::WndProc);
@@ -267,11 +278,28 @@ void ManualSave::UpdateSave() {
     }
 }
 
+// On an unknown ZKntSDK build the user agreed to try, the choice is saved only
+// once a save or load has completed: that exercises nearly everything the mod
+// uses in the SDK, so an incompatible build most likely crashed before getting
+// here, and the user is asked again at the next launch.
+void ManualSave::RememberSdkBuild() {
+    const uint64_t s_SdkBuild = SdkCheck::AcceptedUnknownBuild();
+
+    if (!s_SdkBuild || m_SdkBuildRemembered) {
+        return;
+    }
+
+    m_SdkBuildRemembered = true;
+    SetSettingUInt(c_SettingsSection, "acceptedsdkbuild", s_SdkBuild);
+    Logger::Info("[ManualSave] ZKntSDK build {} works; won't ask about it again.", SdkCheck::DescribeBuild(s_SdkBuild));
+}
+
 void ManualSave::FinishSave(bool p_Success, const std::string& p_Message) {
     m_SavePhase = ESavePhase::Idle;
     GameSave::RequeueGameSave();
 
     if (p_Success) {
+        RememberSdkBuild();
         RefreshSlots();
         ShowToast(p_Message);
     }
@@ -380,6 +408,7 @@ void ManualSave::UpdateLoad(float p_DeltaSeconds) {
             }
 
             m_LoadPhase = ELoadPhase::Idle;
+            RememberSdkBuild();
 
             if (!m_RestorePosition || !m_LoadingSlot.m_HasMatrix) {
                 Logger::Info("[ManualSave] Load complete (position not restored).");
@@ -729,18 +758,18 @@ void ManualSave::DrawWindow() {
     ImGui::Separator();
 
     if (ImGui::Checkbox("Restore exact position on load", &m_RestorePosition)) {
-        SetSettingBool("ManualSave", "RestorePosition", m_RestorePosition);
+        SetSettingBool(c_SettingsSection, "restoreposition", m_RestorePosition);
     }
 
     ImGui::SetNextItemWidth(200.f);
 
     if (ImGui::SliderFloat("Teleport delay (s)", &m_TeleportDelaySeconds, 0.f, 5.f, "%.1f")) {
-        SetSettingDouble("ManualSave", "TeleportDelaySeconds", m_TeleportDelaySeconds);
+        SetSettingDouble(c_SettingsSection, "teleportdelayseconds", m_TeleportDelaySeconds);
     }
 
     if (ImGui::Checkbox("Ignore the game's save blockers (risky)", &m_IgnoreSaveBlockers)) {
         GameSave::SetIgnoreSaveBlockers(m_IgnoreSaveBlockers);
-        SetSettingBool("ManualSave", "IgnoreSaveBlockers", m_IgnoreSaveBlockers);
+        SetSettingBool(c_SettingsSection, "ignoresaveblockers", m_IgnoreSaveBlockers);
     }
 
     if (ImGui::IsItemHovered()) {
@@ -795,4 +824,55 @@ DEFINE_PLUGIN_DETOUR(ManualSave, LRESULT, WndProc, ZApplicationEngineWin32* th, 
     return {HookAction::Continue()};
 }
 
-DEFINE_ZKNT_PLUGIN(ManualSave)
+// DEFINE_ZKNT_PLUGIN(ManualSave), plus the SDK build check before anything
+// touches the SDK. Declining leaves the plugin unregistered, which the SDK
+// treats as a failed load: it logs it and unloads the DLL.
+static ManualSave* g_ManualSave_Instance = nullptr;
+
+ManualSave* Plugin() {
+    return g_ManualSave_Instance;
+}
+
+extern "C" __declspec(dllexport) int cr_main(struct cr_plugin* p_Ctx, enum cr_op p_Op) {
+    auto* s_Services = static_cast<knt::mod::HostServices*>(p_Ctx && p_Ctx->userdata ? p_Ctx->userdata : nullptr);
+
+    switch (p_Op) {
+    case CR_LOAD:
+        // RegisterPlugin points into the SDK DLL; it identifies the SDK build.
+        if (!g_ManualSave_Instance
+            && !SdkCheck::ConfirmLoad(s_Services ? reinterpret_cast<const void*>(s_Services->RegisterPlugin) : nullptr)) {
+            return 0;
+        }
+
+        // Publish the SDK pointer into this DLL's slot so SDK() works everywhere.
+        if (s_Services) {
+            SetSDK(s_Services->m_SDK);
+        }
+
+        if (!g_ManualSave_Instance) {
+            g_ManualSave_Instance = new ManualSave();
+        }
+
+        if (s_Services && s_Services->RegisterPlugin) {
+            s_Services->RegisterPlugin(&g_ManualSave_Instance, g_ManualSave_Instance);
+        }
+
+        return 0;
+    case CR_UNLOAD:
+    case CR_CLOSE:
+        if (!g_ManualSave_Instance) {
+            return 0; // Never loaded (declined at the SDK check).
+        }
+
+        if (s_Services && s_Services->UnregisterPlugin) {
+            s_Services->UnregisterPlugin(&g_ManualSave_Instance);
+        }
+
+        delete g_ManualSave_Instance;
+        g_ManualSave_Instance = nullptr;
+        SetSDK(nullptr);
+        return 0;
+    default:
+        return 0;
+    }
+}

@@ -18,3 +18,9 @@ target_include_directories(ManualSave PRIVATE
 )
 
 target_link_libraries(ManualSave PRIVATE ZKntSdkInterface imgui::imgui minhook::minhook)
+
+# Record the PDB by file name only, not the build machine's absolute path.
+# (tools/package.sh also strips the embedded DWARF, which holds source paths.)
+if (MSVC)
+    target_link_options(ManualSave PRIVATE "/pdbaltpath:%_PDB%")
+endif()
